@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Daily Pulse</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,400;0,700;0,800;1,400&family=Lora:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      fontFamily: {
+        sans: ['Inter', 'sans-serif'],
+        serif: ['Playfair Display', 'serif'],
+        body: ['Lora', 'Georgia', 'serif'],
+      },
+      colors: {
+        ink: '#1a1a2e', warm: '#f8f4f0', accent: '#e07a5f', accentDark: '#c4613f',
+        mint: '#81b29a', sky: '#3d8bfd', lavender: '#7c6fae',
+        paper: '#fdf6ec', paperDark: '#f0e6d3', etRed: '#c41e1e',
+      }
+    }
+  }
+}
+</script>
+<style>
+  body { background: #f0ebe4; }
+  .card { transition: transform 0.15s ease, box-shadow 0.15s ease; }
+  .card:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(0,0,0,0.07); }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  .fade-up { animation: fadeUp 0.35s ease forwards; opacity: 0; }
+  .priority-critical { color: #dc2626; } .priority-major { color: #ea580c; }
+  .priority-normal, .priority-minor { color: #65a30d; } .priority-blocker { color: #7c2d12; }
+  ::-webkit-scrollbar { width: 5px; } ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #d1cdc7; border-radius: 3px; }
+  .block-scroll::-webkit-scrollbar-thumb { background: #ccc; }
+  .block-scroll { scrollbar-gutter: stable; }
+
+  /* Newspaper styles for AI Radar */
+  .newspaper { background: #fdf6ec; }
+  .news-rule { border-bottom: 1px solid #d4c5a9; }
+  .news-rule-thick { border-bottom: 3px double #2d2d2d; }
+  .news-headline { font-family: 'Playfair Display', serif; color: #1a1a1a; line-height: 1.25; }
+  .news-body { font-family: 'Lora', Georgia, serif; color: #3a3a3a; line-height: 1.55; }
+  .news-source { font-family: 'Inter', sans-serif; color: #888; }
+  .news-section-label {
+    font-family: 'Inter', sans-serif; font-weight: 700; font-size: 9px;
+    letter-spacing: 0.12em; text-transform: uppercase; padding: 2px 6px;
+  }
+  .news-item { transition: background 0.15s; }
+  .news-item:hover { background: #f5ecda; }
+  .filter-pill { transition: all 0.15s ease; cursor: pointer; }
+  #drag-handle:hover div, #drag-handle:active div { height: 48px; }
+  body.resizing { cursor: col-resize !important; user-select: none !important; }
+  body.resizing * { cursor: col-resize !important; }
+</style>
+</head>
+<body class="min-h-screen font-sans text-ink">
+
+<!-- Header -->
+<header class="bg-gradient-to-r from-ink via-[#2a2a4a] to-ink text-white">
+  <div class="max-w-[1440px] mx-auto px-6 py-6">
+    <div class="flex items-center justify-between">
+      <div>
+        <p class="text-xs font-medium text-accent tracking-widest uppercase" id="date-line"></p>
+        <h1 class="font-serif text-3xl mt-0.5" id="greeting"></h1>
+      </div>
+      <div class="flex items-center gap-4">
+        <span class="text-xs text-gray-400" id="last-updated"></span>
+        <button onclick="refresh()" id="refresh-btn"
+          class="flex items-center gap-2 bg-white/10 hover:bg-white/20 px-4 py-2 rounded-lg text-sm font-medium transition">
+          <svg id="refresh-icon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h5M20 20v-5h-5M4 9a9 9 0 0115.36-5.36L20 4M20 15a9 9 0 01-15.36 5.36L4 20"/>
+          </svg>
+          Refresh
+        </button>
+      </div>
+    </div>
+    <!-- Quick Stats inline -->
+    <div class="grid grid-cols-6 gap-3 mt-5" id="stats-bar">
+      <div class="bg-white/10 rounded-lg px-3 py-2.5 text-center">
+        <p class="text-xl font-bold" id="stat-meetings">-</p>
+        <p class="text-[10px] text-gray-300 mt-0.5">Meetings</p>
+      </div>
+      <div class="bg-white/10 rounded-lg px-3 py-2.5 text-center">
+        <p class="text-xl font-bold" id="stat-issues">-</p>
+        <p class="text-[10px] text-gray-300 mt-0.5">GitHub Issues</p>
+      </div>
+      <div class="bg-white/10 rounded-lg px-3 py-2.5 text-center">
+        <p class="text-xl font-bold text-accent" id="stat-prs">-</p>
+        <p class="text-[10px] text-gray-300 mt-0.5">PRs to Review</p>
+      </div>
+      <div class="bg-white/10 rounded-lg px-3 py-2.5 text-center">
+        <p class="text-xl font-bold" id="stat-email">-</p>
+        <p class="text-[10px] text-gray-300 mt-0.5">Unread Emails</p>
+      </div>
+      <div class="bg-white/10 rounded-lg px-3 py-2.5 text-center">
+        <p class="text-xl font-bold" id="stat-jira">-</p>
+        <p class="text-[10px] text-gray-300 mt-0.5">Jira Issues</p>
+      </div>
+      <div class="bg-white/10 rounded-lg px-3 py-2.5 text-center">
+        <p class="text-xl font-bold" id="stat-slack">-</p>
+        <p class="text-[10px] text-gray-300 mt-0.5">Slack Mentions</p>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- Loading -->
+<div id="loading" class="text-center py-20">
+  <div class="inline-flex items-center gap-3 text-gray-500">
+    <svg class="animate-spin w-5 h-5" fill="none" viewBox="0 0 24 24">
+      <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+      <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+    </svg>
+    Fetching your daily pulse...
+  </div>
+</div>
+
+<!-- Main layout: 2x2 grid + Newspaper sidebar -->
+<div class="max-w-[1440px] mx-auto px-6 py-6 hidden" id="dashboard">
+  <div class="flex" id="split-container">
+
+    <!-- Left: 3x2 Grid -->
+    <div class="min-w-[300px] grid grid-cols-3 grid-rows-2 gap-4" id="grid-pane" style="height: calc(100vh - 200px); flex: 1 1 0;">
+
+      <!-- Block 1: Meetings -->
+      <div class="bg-white rounded-2xl shadow-sm flex flex-col overflow-hidden card">
+        <div class="flex items-center gap-2.5 px-5 py-3.5 border-b border-gray-100 flex-shrink-0">
+          <span class="text-lg">&#128197;</span>
+          <h2 class="font-bold text-sm">Meetings</h2>
+          <span class="ml-auto bg-gray-100 text-gray-500 text-[10px] font-semibold px-2 py-0.5 rounded-full" id="cnt-meetings">0</span>
+        </div>
+        <div class="flex-1 overflow-y-auto block-scroll px-5 py-2" id="block-meetings">
+          <p class="text-gray-400 text-xs py-4 text-center">Loading...</p>
+        </div>
+      </div>
+
+      <!-- Block 2: GitHub -->
+      <div class="bg-white rounded-2xl shadow-sm flex flex-col overflow-hidden card">
+        <div class="flex items-center gap-2.5 px-5 py-3.5 border-b border-gray-100 flex-shrink-0">
+          <span class="text-lg">&#128025;</span>
+          <h2 class="font-bold text-sm">GitHub</h2>
+          <span class="ml-auto bg-gray-100 text-gray-500 text-[10px] font-semibold px-2 py-0.5 rounded-full" id="cnt-github">0</span>
+        </div>
+        <div class="flex-1 overflow-y-auto block-scroll px-5 py-2" id="block-github">
+          <p class="text-gray-400 text-xs py-4 text-center">Loading...</p>
+        </div>
+      </div>
+
+      <!-- Block 3: Emails -->
+      <div class="bg-white rounded-2xl shadow-sm flex flex-col overflow-hidden card">
+        <div class="flex items-center gap-2.5 px-5 py-3.5 border-b border-gray-100 flex-shrink-0">
+          <span class="text-lg">&#9993;</span>
+          <h2 class="font-bold text-sm">Emails</h2>
+          <span class="ml-auto bg-gray-100 text-gray-500 text-[10px] font-semibold px-2 py-0.5 rounded-full" id="cnt-emails">0</span>
+        </div>
+        <div class="flex-1 overflow-y-auto block-scroll px-5 py-2" id="block-emails">
+          <p class="text-gray-400 text-xs py-4 text-center">Loading...</p>
+        </div>
+      </div>
+
+      <!-- Block 4: Jira -->
+      <div class="bg-white rounded-2xl shadow-sm flex flex-col overflow-hidden card">
+        <div class="flex items-center gap-2.5 px-5 py-3.5 border-b border-gray-100 flex-shrink-0">
+          <span class="text-lg">&#128203;</span>
+          <h2 class="font-bold text-sm">Jira</h2>
+          <span class="ml-auto bg-gray-100 text-gray-500 text-[10px] font-semibold px-2 py-0.5 rounded-full" id="cnt-jira">0</span>
+        </div>
+        <div class="flex-1 overflow-y-auto block-scroll px-5 py-2" id="block-jira">
+          <p class="text-gray-400 text-xs py-4 text-center">Loading...</p>
+        </div>
+      </div>
+
+      <!-- Block 5: Docs -->
+      <div class="bg-white rounded-2xl shadow-sm flex flex-col overflow-hidden card">
+        <div class="flex items-center gap-2.5 px-5 py-3.5 border-b border-gray-100 flex-shrink-0">
+          <span class="text-lg">&#128196;</span>
+          <h2 class="font-bold text-sm">Docs</h2>
+          <span class="ml-auto bg-gray-100 text-gray-500 text-[10px] font-semibold px-2 py-0.5 rounded-full" id="cnt-docs">0</span>
+        </div>
+        <div class="flex-1 overflow-y-auto block-scroll px-5 py-2" id="block-docs">
+          <p class="text-gray-400 text-xs py-4 text-center">Loading...</p>
+        </div>
+      </div>
+
+      <!-- Block 6: Slack -->
+      <div class="bg-white rounded-2xl shadow-sm flex flex-col overflow-hidden card">
+        <div class="flex items-center gap-2.5 px-5 py-3.5 border-b border-gray-100 flex-shrink-0">
+          <span class="text-lg">&#128172;</span>
+          <h2 class="font-bold text-sm">Slack</h2>
+          <span class="ml-auto bg-[#4a154b]/10 text-[#4a154b] text-[10px] font-semibold px-2 py-0.5 rounded-full" id="cnt-slack">0</span>
+        </div>
+        <div class="flex-1 overflow-y-auto block-scroll px-5 py-2" id="block-slack">
+          <p class="text-gray-400 text-xs py-4 text-center">Loading...</p>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Drag handle -->
+    <div class="flex-shrink-0 w-3 cursor-col-resize flex items-center justify-center group" id="drag-handle">
+      <div class="w-1 h-12 rounded-full bg-gray-300 group-hover:bg-accent group-active:bg-accent transition"></div>
+    </div>
+
+    <!-- Right: AI Radar Newspaper -->
+    <aside class="hidden lg:flex min-w-[300px] flex-shrink-0" id="radar-pane" style="width: 380px;">
+      <div class="newspaper rounded-2xl shadow-lg overflow-hidden flex flex-col flex-1" style="height: calc(100vh - 200px);">
+        <!-- Masthead -->
+        <div class="text-center pt-5 pb-2 px-5 flex-shrink-0">
+          <div class="news-rule-thick pb-2">
+            <p class="text-[9px] tracking-[0.2em] uppercase text-gray-500 font-sans font-medium" id="paper-date"></p>
+            <h2 class="font-serif text-3xl font-extrabold text-[#1a1a1a] tracking-tight mt-0.5">AI Radar</h2>
+            <p class="text-[10px] text-gray-500 font-body italic mt-0.5">Your inbox &middot; Last 30 days &middot; <span id="ai-news-count">0</span> stories</p>
+          </div>
+          <!-- Filter pills -->
+          <div class="flex flex-wrap justify-center gap-1.5 mt-3" id="ai-filter-pills"></div>
+        </div>
+        <!-- Articles -->
+        <div class="flex-1 overflow-y-auto px-5 pb-5" id="ai-news-list">
+          <p class="text-gray-400 text-xs text-center py-8 font-body italic">Gathering the latest dispatches...</p>
+        </div>
+      </div>
+    </aside>
+
+  </div>
+</div>
+
+<!-- Error toast -->
+<div id="toast" class="fixed bottom-6 right-6 bg-red-600 text-white px-5 py-3 rounded-lg shadow-lg text-sm hidden transition-all"></div>
+
+<script>
+const $ = (sel) => document.querySelector(sel);
+
+function greet() {
+  const h = new Date().getHours();
+  const period = h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening';
+  $('#greeting').textContent = `Good ${period}, here's your pulse.`;
+  const opts = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+  $('#date-line').textContent = new Date().toLocaleDateString('en-US', opts);
+  $('#paper-date').textContent = new Date().toLocaleDateString('en-US', opts).toUpperCase();
+}
+
+function timeAgo(dateStr) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  if (isNaN(d)) return '';
+  const diff = (Date.now() - d.getTime()) / 1000;
+  if (diff < 60) return 'just now';
+  if (diff < 3600) return `${Math.floor(diff/60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff/3600)}h ago`;
+  return `${Math.floor(diff/86400)}d ago`;
+}
+function formatTime(dateStr) {
+  if (!dateStr) return '';
+  return new Date(dateStr).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+function escHtml(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+
+function labelBadge(label) {
+  const c = { 'bug':'bg-red-100 text-red-700','enhancement':'bg-blue-100 text-blue-700','tech-reviewed':'bg-green-100 text-green-700' };
+  return `<span class="inline-block px-1.5 py-0.5 rounded-full text-[9px] font-medium ${c[label.toLowerCase()]||'bg-gray-100 text-gray-600'}">${escHtml(label)}</span>`;
+}
+function priorityClass(p) { return `priority-${(p||'normal').toLowerCase()}`; }
+function statusBadge(s) {
+  const m = { 'in progress':'bg-blue-100 text-blue-700','new':'bg-gray-100 text-gray-600','approved':'bg-green-100 text-green-700','to do':'bg-yellow-100 text-yellow-700','done':'bg-emerald-100 text-emerald-700','closed':'bg-gray-200 text-gray-500' };
+  return `<span class="inline-block px-1.5 py-0.5 rounded-full text-[9px] font-medium ${m[(s||'').toLowerCase()]||'bg-gray-100 text-gray-600'}">${escHtml(s)}</span>`;
+}
+function errorBlock(msg) {
+  return `<div class="flex items-center gap-2 py-3 text-orange-500"><span>&#9888;</span><span class="text-xs">${escHtml(msg)}</span></div>`;
+}
+
+// ---- Block renderers ----
+
+function renderBlockMeetings(goog) {
+  const el = $('#block-meetings');
+  const events = goog?.calendar?.events;
+  if (goog?.error) { el.innerHTML = errorBlock(goog.error); return; }
+  if (goog?.calendar?.error) { el.innerHTML = errorBlock(goog.calendar.error); return; }
+  if (!events || !events.length) { el.innerHTML = '<p class="text-gray-400 text-xs py-4 text-center">No upcoming meetings</p>'; return; }
+  $('#cnt-meetings').textContent = events.length;
+  el.innerHTML = events.map(ev => `
+    <div class="flex items-start gap-3 py-2.5 border-b border-gray-50 last:border-0">
+      <div class="text-right min-w-[52px] flex-shrink-0">
+        <p class="text-xs font-semibold text-ink">${formatTime(ev.start)}</p>
+        <p class="text-[9px] text-gray-400">${formatTime(ev.end)}</p>
+      </div>
+      <div class="flex-1 min-w-0">
+        <p class="text-[13px] font-medium leading-snug truncate">${escHtml(ev.summary)}</p>
+        <div class="flex items-center gap-2 mt-0.5">
+          ${ev.attendees ? `<span class="text-[10px] text-gray-400">${ev.attendees} attendees</span>` : ''}
+          ${ev.meet_link ? `<a href="${ev.meet_link}" target="_blank" class="text-[10px] text-sky hover:underline">Join</a>` : ''}
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderBlockGitHub(gh) {
+  const el = $('#block-github');
+  if (gh?.error) { el.innerHTML = errorBlock(gh.error); return; }
+  const assigned = gh.assigned_issues || [];
+  const reviews = gh.review_requested_prs || [];
+  const authored = gh.authored_prs || [];
+  const total = assigned.length + reviews.length + authored.length;
+  $('#cnt-github').textContent = total;
+
+  function rows(items, showAuthor) {
+    if (!items.length) return '<p class="text-gray-400 text-[11px] py-1">None</p>';
+    return items.map(it => `
+      <div class="py-1.5 border-b border-gray-50 last:border-0">
+        <div class="flex items-baseline gap-1.5">
+          <span class="text-[10px] text-gray-400">#${it.number}</span>
+          <a href="${it.url}" target="_blank" class="text-[12px] text-sky hover:underline leading-snug line-clamp-1 flex-1">${escHtml(it.title)}</a>
+          <span class="text-[9px] text-gray-400 flex-shrink-0">${timeAgo(it.updated)}</span>
+        </div>
+        <div class="flex items-center gap-1.5 mt-0.5">
+          <span class="text-[9px] text-gray-400 truncate max-w-[120px]">${escHtml(it.repo)}</span>
+          ${showAuthor ? `<span class="text-[9px] text-gray-500">by ${escHtml(it.author)}</span>` : ''}
+          ${(it.labels||[]).slice(0,2).map(labelBadge).join(' ')}
+        </div>
+      </div>
+    `).join('');
+  }
+
+  el.innerHTML = `
+    <div class="mb-3">
+      <h3 class="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1">Assigned Issues <span class="text-gray-400 font-normal">(${assigned.length})</span></h3>
+      ${rows(assigned, false)}
+    </div>
+    <div class="mb-3">
+      <h3 class="text-[11px] font-bold text-accent uppercase tracking-wider mb-1">PRs to Review <span class="text-gray-400 font-normal">(${reviews.length})</span></h3>
+      ${rows(reviews, true)}
+    </div>
+    <div>
+      <h3 class="text-[11px] font-bold text-gray-500 uppercase tracking-wider mb-1">Your Open PRs <span class="text-gray-400 font-normal">(${authored.length})</span></h3>
+      ${rows(authored, false)}
+    </div>
+  `;
+}
+
+function renderBlockEmails(goog) {
+  const el = $('#block-emails');
+  if (goog?.error) { el.innerHTML = errorBlock(goog.error); return; }
+  const emailData = goog?.email;
+  if (emailData?.error) { el.innerHTML = errorBlock(emailData.error); return; }
+  const emails = emailData?.emails || [];
+  $('#cnt-emails').textContent = emailData?.total || emails.length;
+
+  if (!emails.length) { el.innerHTML = '<p class="text-gray-400 text-xs py-4 text-center">Inbox zero!</p>'; return; }
+  el.innerHTML = emails.map(em => `
+    <div class="flex items-start gap-2.5 py-2 border-b border-gray-50 last:border-0">
+      <div class="w-7 h-7 rounded-full bg-mint/15 text-mint flex items-center justify-center text-[10px] font-bold flex-shrink-0 mt-0.5">
+        ${(em.from || '?')[0].toUpperCase()}
+      </div>
+      <div class="flex-1 min-w-0">
+        <p class="text-[12px] font-medium leading-snug truncate">${escHtml(em.subject || '(no subject)')}</p>
+        <p class="text-[10px] text-gray-500 truncate">${escHtml(em.from)}</p>
+        <p class="text-[10px] text-gray-400 mt-0.5 line-clamp-1">${escHtml(em.snippet)}</p>
+      </div>
+      <span class="text-[9px] text-gray-400 flex-shrink-0 mt-1">${timeAgo(em.date)}</span>
+    </div>
+  `).join('');
+}
+
+function renderBlockJira(jr) {
+  const el = $('#block-jira');
+  if (jr?.error) { el.innerHTML = errorBlock(jr.error); return; }
+  const issues = jr?.issues || [];
+  $('#cnt-jira').textContent = jr?.total || issues.length;
+
+  if (!issues.length) { el.innerHTML = '<p class="text-gray-400 text-xs py-4 text-center">No open issues</p>'; return; }
+  el.innerHTML = issues.map(issue => `
+    <div class="py-2 border-b border-gray-50 last:border-0">
+      <div class="flex items-baseline gap-1.5">
+        <a href="${issue.url}" target="_blank" class="text-[10px] font-mono text-gray-400 hover:text-sky flex-shrink-0">${escHtml(issue.key)}</a>
+        <a href="${issue.url}" target="_blank" class="text-[12px] text-ink hover:text-sky leading-snug line-clamp-1 flex-1">${escHtml(issue.summary)}</a>
+      </div>
+      <div class="flex items-center gap-1.5 mt-1">
+        ${statusBadge(issue.status)}
+        <span class="text-[9px] ${priorityClass(issue.priority)}">${escHtml(issue.priority)}</span>
+        <span class="text-[9px] text-gray-400">${escHtml(issue.type)}</span>
+        <span class="text-[9px] text-gray-400 ml-auto">${timeAgo(issue.updated)}</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderBlockDocs(goog) {
+  const el = $('#block-docs');
+  if (goog?.error) { el.innerHTML = errorBlock(goog.error); return; }
+  if (goog?.docs?.error) { el.innerHTML = errorBlock(goog.docs.error); return; }
+  const docs = goog?.docs?.docs || [];
+  $('#cnt-docs').textContent = docs.length;
+
+  if (!docs.length) { el.innerHTML = '<p class="text-gray-400 text-xs py-4 text-center">No recent docs</p>'; return; }
+  el.innerHTML = docs.map(d => `
+    <div class="flex items-center justify-between py-2 border-b border-gray-50 last:border-0">
+      <a href="${d.url}" target="_blank" class="text-[12px] text-sky hover:underline truncate flex-1">${escHtml(d.name)}</a>
+      <span class="text-[9px] text-gray-400 ml-2 flex-shrink-0">${timeAgo(d.modified)}</span>
+    </div>
+  `).join('');
+}
+
+function renderBlockSlack(slack) {
+  const el = $('#block-slack');
+  if (slack?.error) { el.innerHTML = errorBlock(slack.error); return; }
+  const mentions = slack?.mentions || [];
+  $('#cnt-slack').textContent = mentions.length;
+
+  if (!mentions.length) { el.innerHTML = '<p class="text-gray-400 text-xs py-4 text-center">No recent mentions</p>'; return; }
+  el.innerHTML = mentions.map(m => `
+    <div class="py-2 border-b border-gray-50 last:border-0">
+      <div class="flex items-center gap-1.5">
+        <span class="text-[10px] font-semibold text-[#4a154b]">${escHtml(m.username)}</span>
+        <span class="text-[9px] text-gray-400">in #${escHtml(m.channel)}</span>
+        <span class="text-[9px] text-gray-400 ml-auto">${timeAgo(m.ts ? new Date(m.ts * 1000).toISOString() : '')}</span>
+      </div>
+      <p class="text-[11px] text-gray-700 mt-1 line-clamp-2">${escHtml(m.text)}</p>
+      ${m.permalink ? `<a href="${m.permalink}" target="_blank" class="text-[9px] text-sky hover:underline mt-0.5 inline-block">View in Slack</a>` : ''}
+    </div>
+  `).join('');
+}
+
+// ---- AI Radar Newspaper ----
+let activeFilter = 'all';
+
+function renderAiNews(newsItems, categories) {
+  const list = $('#ai-news-list');
+  const countEl = $('#ai-news-count');
+  const pillsEl = $('#ai-filter-pills');
+
+  if (!newsItems || !newsItems.length) {
+    list.innerHTML = '<p class="text-gray-500 text-xs text-center py-8 font-body italic">No dispatches found.</p>';
+    countEl.textContent = '0';
+    return;
+  }
+
+  const catCounts = { all: newsItems.length };
+  newsItems.forEach(n => { catCounts[n.category] = (catCounts[n.category] || 0) + 1; });
+
+  const defaultCats = { all: { label: 'All', color: 'text-gray-700 bg-gray-200' } };
+  const allCats = { ...defaultCats, ...(categories || {}) };
+  pillsEl.innerHTML = Object.entries(allCats)
+    .filter(([k]) => k === 'all' || catCounts[k])
+    .map(([key, meta]) => {
+      const isActive = activeFilter === key;
+      return `<button onclick="filterAiNews('${key}')"
+        class="filter-pill inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-semibold font-sans border
+          ${isActive ? 'bg-[#1a1a1a] text-white border-[#1a1a1a]' : 'bg-transparent text-gray-600 border-gray-300 hover:border-gray-500'}">
+        ${meta.label} <span class="opacity-50">${catCounts[key]||0}</span>
+      </button>`;
+    }).join('');
+
+  const filtered = activeFilter === 'all' ? newsItems : newsItems.filter(n => n.category === activeFilter);
+  countEl.textContent = filtered.length;
+
+  // First item as lead story, rest as regular
+  const lead = filtered[0];
+  const rest = filtered.slice(1);
+  const leadMeta = (categories || {})[lead?.category] || { label: 'News', color: 'text-sky-700 bg-sky-50' };
+
+  let html = '';
+  if (lead) {
+    html += `
+      <article class="pt-4 pb-4 news-rule">
+        <span class="news-section-label ${leadMeta.color} rounded">${leadMeta.label}</span>
+        <h3 class="news-headline text-xl font-bold mt-2">${escHtml(lead.title)}</h3>
+        <p class="news-body text-[13px] mt-2">${escHtml(lead.snippet)}</p>
+        <p class="news-source text-[10px] mt-2">${escHtml(lead.source)} &middot; ${timeAgo(lead.date)}</p>
+      </article>`;
+  }
+
+  html += rest.map(item => {
+    const meta = (categories || {})[item.category] || { label: 'News', color: 'text-sky-700 bg-sky-50' };
+    return `
+      <article class="news-item py-3 news-rule px-1 -mx-1 rounded">
+        <div class="flex items-start gap-2">
+          <div class="flex-1 min-w-0">
+            <span class="news-section-label ${meta.color} rounded">${meta.label}</span>
+            <h4 class="news-headline text-sm font-bold mt-1 line-clamp-2">${escHtml(item.title)}</h4>
+            <p class="news-body text-[11px] mt-1 line-clamp-2 text-gray-500">${escHtml(item.snippet)}</p>
+            <p class="news-source text-[9px] mt-1">${escHtml(item.source)} &middot; ${timeAgo(item.date)}</p>
+          </div>
+        </div>
+      </article>`;
+  }).join('');
+
+  if (!filtered.length) {
+    html = '<p class="text-gray-400 text-xs text-center py-4 font-body italic">No stories in this section.</p>';
+  }
+  list.innerHTML = html;
+}
+
+function filterAiNews(category) {
+  activeFilter = category;
+  if (window._lastData) renderAiNews(window._lastData.ai_news, window._lastData.ai_news_categories);
+}
+
+// ---- Main render ----
+function renderAll(data) {
+  window._lastData = data;
+  $('#loading').classList.add('hidden');
+  $('#dashboard').classList.remove('hidden');
+
+  const gh = data.github || {};
+  const jr = data.jira || {};
+  const goog = data.google || {};
+  const slack = data.slack || {};
+
+  // Stats
+  $('#stat-meetings').textContent = (goog?.calendar?.events || []).length;
+  $('#stat-issues').textContent = (gh.assigned_issues || []).length;
+  $('#stat-prs').textContent = (gh.review_requested_prs || []).length;
+  $('#stat-email').textContent = goog?.email?.total || (goog?.email?.emails || []).length || 0;
+  $('#stat-jira').textContent = jr.total || (jr.issues || []).length || 0;
+  $('#stat-slack').textContent = (slack?.mentions || []).length;
+
+  // 6 blocks
+  renderBlockMeetings(goog);
+  renderBlockGitHub(gh);
+  renderBlockEmails(goog);
+  renderBlockJira(jr);
+  renderBlockDocs(goog);
+  renderBlockSlack(slack);
+
+  // AI Radar
+  renderAiNews(data.ai_news, data.ai_news_categories);
+
+  $('#last-updated').textContent = `Updated ${new Date().toLocaleTimeString()}`;
+}
+
+async function refresh() {
+  const btn = $('#refresh-btn');
+  const icon = $('#refresh-icon');
+  btn.disabled = true;
+  icon.classList.add('animate-spin');
+  try {
+    const res = await fetch('/api/refresh');
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    renderAll(await res.json());
+  } catch (err) {
+    const toast = $('#toast');
+    toast.textContent = `Refresh failed: ${err.message}`;
+    toast.classList.remove('hidden');
+    setTimeout(() => toast.classList.add('hidden'), 5000);
+  } finally {
+    btn.disabled = false;
+    icon.classList.remove('animate-spin');
+  }
+}
+
+greet();
+refresh();
+setInterval(refresh, 30 * 60 * 1000);
+
+// ---- Drag-to-resize sidebar ----
+(function() {
+  const handle = document.getElementById('drag-handle');
+  const container = document.getElementById('split-container');
+  const gridPane = document.getElementById('grid-pane');
+  const radarPane = document.getElementById('radar-pane');
+  if (!handle || !container || !gridPane || !radarPane) return;
+
+  let dragging = false;
+  let startX = 0;
+  let startRadarW = 0;
+
+  handle.addEventListener('mousedown', (e) => {
+    e.preventDefault();
+    dragging = true;
+    startX = e.clientX;
+    startRadarW = radarPane.offsetWidth;
+    document.body.classList.add('resizing');
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const delta = startX - e.clientX;
+    const containerW = container.offsetWidth;
+    const newRadarW = Math.max(280, Math.min(containerW * 0.65, startRadarW + delta));
+    radarPane.style.width = newRadarW + 'px';
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    document.body.classList.remove('resizing');
+  });
+})();
+</script>
+</body>
+</html>
